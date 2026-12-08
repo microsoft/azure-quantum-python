@@ -194,6 +194,12 @@ extends:
           - job: "Publish_Python_Packages"
             displayName: Publish "azure-quantum" package
             dependsOn: Approval
+            variables:
+              # Agent v5 no longer bundles EOL Node runners (Node16, and Node20 in the
+              # `pipelines-agent` package). No EsrpRelease version ships a Node24 handler,
+              # so run EOL-handler tasks on the agent's Node24 runtime instead of failing.
+              - name: AGENT_RESTRICT_EOL_NODE_VERSIONS
+                value: "true"
             templateContext:
               type: releaseJob
               isProduction: true
@@ -254,7 +260,7 @@ extends:
                   assets: |
                     $(Build.ArtifactStagingDirectory)/artifacts/wheels/*
 
-              - task: EsrpRelease@9
+              - task: EsrpRelease@14
                 condition: ${{ parameters.Publish_Python_Package_To_PyPi }}
                 displayName: Sign and publish "azure-quantum" package to PyPi
                 inputs:
