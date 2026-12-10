@@ -56,11 +56,14 @@ class _IonQClient:
 
         job_dict = {
             "id": azure_job.id,
+            "type": "ionq.circuit.v1",
             "name": azure_job.details.name,
             "status": self._to_ionq_status(azure_job.details.status),
             "data": results,
             "metadata": metadata,
             "target": azure_job.details.target,
+            "backend": azure_job.details.target.removeprefix("ionq."),
+            "stats": {"qubits": metadata.get("qubits")},
             "qubits": metadata.get("qubits"),
             "failure": azure_job.details.error_data or ""
         }
@@ -80,8 +83,11 @@ class _IonQClient:
         self._workspace.delete_job(azure_job)
     
     def get_results(
-        self, job_id: str, sharpen: Optional[bool] = None, extra_query_params: Optional[dict] = None
+        self, job_id: str, sharpen: Optional[bool] = None, extra_query_params: Optional[dict] = None,
+        *, batch_mode: bool = False
     ):
+        if batch_mode:
+            raise NotImplementedError("The Azure IonQ client does not support batch results.")
         azure_job = self._workspace.get_job(job_id)
         job_result = azure_job.get_results()
         return job_result["histogram"]
