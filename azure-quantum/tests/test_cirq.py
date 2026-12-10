@@ -547,3 +547,60 @@ def test_cirq_ionq_to_cirq_result_accepts_singleton_list():
         [sim_result], param_resolver=cirq.ParamResolver({})
     )
     assert hasattr(cirq_result, "measurements")
+
+
+@pytest.mark.parametrize("target", ["ionq.simulator", "ionq.qpu.aria-1"])
+@pytest.mark.parametrize("initial_status", ["Succeeded", "Queued"])
+def test_cirq_ionq_job_results(target, initial_status):
+    """Result parsing must also work after Cirq refreshes a pending job."""
+    cirq_ionq = pytest.importorskip("cirq_ionq")
+
+    from azure.quantum.cirq.targets.ionq import IonQTarget, _IonQClient
+
+    azure_job = Mock(id="ionq-job", details=Mock(
+        status=initial_status, target=target, error_data=None,
+        input_params={"shots": 100},
+        metadata={"qubits": 2, "measurement0": "m" + chr(31) + "0,1"},
+    ))
+    azure_job.details.name = "cirq-job"
+    azure_job.has_completed.side_effect = lambda: azure_job.details.status == "Succeeded"
+    azure_job.get_results.return_value = {"histogram": {"1": 1.0}}
+
+    def get_completed_job(job_id):
+        assert job_id == azure_job.id
+        azure_job.details.status = "Succeeded"
+        return azure_job
+
+    workspace = Mock()
+    workspace.get_job.side_effect = get_completed_job
+    client = _IonQClient(workspace)
+    job = cirq_ionq.Job(client, client._create_job_dict(azure_job))
+    result = job.results()
+    # Cirq 1.6 returns a list even for single-circuit jobs.
+    if isinstance(result, list):
+        assert len(result) == 1
+        result = result[0]
+
+    # Preserve the existing Azure target while supplying Cirq's backend format.
+    assert job._job["target"] == target
+    assert job._job["backend"] == target.removeprefix("ionq.")
+    cirq_result = IonQTarget._to_cirq_result(result)
+    # IonQ's little-endian outcome 1 becomes Cirq's big-endian outcome 2.
+    assert cirq_result.histogram(key="m") == {2: 100}
+
+
+@pytest.mark.parametrize("batch_mode", [False, True])
+def test_cirq_ionq_client_batch_mode(batch_mode):
+    pytest.importorskip("cirq_ionq")
+
+    from azure.quantum.cirq.targets.ionq import _IonQClient
+
+    workspace = Mock()
+    client = _IonQClient(workspace)
+    if batch_mode:
+        with pytest.raises(NotImplementedError, match="batch results"):
+            client.get_results("ionq-job", batch_mode=True)
+        workspace.get_job.assert_not_called()
+    else:
+        workspace.get_job.return_value.get_results.return_value = {"histogram": {"0": 1.0}}
+        assert client.get_results("ionq-job", batch_mode=False) == {"0": 1.0}
